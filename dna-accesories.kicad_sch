@@ -9175,7 +9175,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "MT3608B"
+		(property "Value" "MT3608"
 			(at 231.37 173.72 0)
 			(effects
 				(font

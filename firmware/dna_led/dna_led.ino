@@ -2,7 +2,7 @@
 // Chain order = reference order: pixel 0 = U2, pixel 1 = U3, ... pixel 23 = U25. Pair k = pixels 2k and 2k+1.
 // Needs the "Adafruit NeoPixel" library and the Seeed nRF52 board package (use the D6 macro, not a bare 6).
 //
-// LED power: USB (5 V through D2) when a cable is present, otherwise the battery through the MT3608B boost converter
+// LED power: USB (5 V through D2) when a cable is present, otherwise the battery through the MT3608 boost converter
 // (5.0 V); the hardware switches between them. Not compiled or flashed in this session.
 // Power switch SW1 (rev 7) connects / disconnects the battery; with it off and no USB cable nothing is powered.
 //

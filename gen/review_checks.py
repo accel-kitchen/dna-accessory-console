@@ -62,7 +62,7 @@ def ohm(v):
     return float(v)
 vout = 0.6 * (1 + ohm(fps['R2'].GetValue()) / ohm(fps['R3'].GetValue()))
 chain.append((f'feedback divider R2 {fps["R2"].GetValue()} / R3 {fps["R3"].GetValue()}: output = 0.6 V x (1 + R2/R3) = {vout:.2f} V', abs(vout - 5.0) < 0.05))
-chain.append(('every footprint value matches the schematic part (U26 MT3608B, L1 10uH, D1/D2 1N5819HW, Q1 2N7002, Q2 AO3401A, R6 100k, SW1 slide switch)', fps['Q2'].GetValue() == 'AO3401A' and fps['R6'].GetValue() == '100k' and fps['SW1'].GetValue() == 'SLIDE_SW' and fps['U26'].GetValue() == 'MT3608B' and fps['L1'].GetValue() == '10uH' and fps['D1'].GetValue() == fps['D2'].GetValue() == '1N5819HW' and fps['Q1'].GetValue() == '2N7002'))
+chain.append(('every footprint value matches the schematic part (U26 MT3608, L1 10uH, D1/D2 1N5819HW, Q1 2N7002, Q2 AO3401A, R6 100k, SW1 slide switch)', fps['Q2'].GetValue() == 'AO3401A' and fps['R6'].GetValue() == '100k' and fps['SW1'].GetValue() == 'SLIDE_SW' and fps['U26'].GetValue() == 'MT3608' and fps['L1'].GetValue() == '10uH' and fps['D1'].GetValue() == fps['D2'].GetValue() == '1N5819HW' and fps['Q1'].GetValue() == '2N7002'))
 chain.append(('battery return: J1.2 and U1.BAT- are on GND (BAT- is the XIAO GND)', got('GND') >= {('J1', '2'), ('U1', 'BAT_N')}))
 chain.append(('U1 is not connected to POWER (LED power only through D1 / D2)', all(p.GetNetname() != 'POWER' for p in fps['U1'].Pads())))
 out['boost_vout_nominal'] = vout

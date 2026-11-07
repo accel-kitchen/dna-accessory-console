@@ -98,7 +98,7 @@ python gen/make_dna_geometry.py --dependency-path '<Shapelyインストール先
 ## 改訂6：電池でも LED が光る（2026-11-06）
 
 - 改訂5の未解決点（LED の電源が USB の 5 V だけ）に対し、昇圧と USB／電池の自動切り替えを追加。
-  電池（VBAT）→ L1 → MT3608B（U26）→ D1 → POWER（5.0 V）。USB があるときは USB → D2 → POWER、Q1 が U26 の EN を落として昇圧を止める。
+  電池（VBAT）→ L1 → MT3608（U26）→ D1 → POWER（5.0 V）。USB があるときは USB → D2 → POWER、Q1 が U26 の EN を落として昇圧を止める。
   出力電圧は 0.6 V × (1 + R2/R3) = 5.0 V（110 kΩ／15 kΩ、データシート Fig.1 の値）。部品 13 点（U26、L1、D1、D2、Q1、C26〜C29、R2〜R5）は襟の表面。
   電池のマイナス（J1.2・XIAO の BAT−）は GND に直結（Seeed 回路図 v1.1 で BAT− は GND）。
 - 回路図：`gen/add_boost_sch.py`（1 回だけ実行。起点は `pre-boost-20261106/`）。基板：`gen/place_boost.py`（配置の探索、結果は `gen/_boost_place.json`）

@@ -1,9 +1,9 @@
 """Schematic part of the battery power path (plain python, text edit of the .kicad_sch).
 
-LED power used to be U1.VUSB only.  Now:  battery -> MT3608B boost (5.0 V) -> POWER,  USB -> D2 -> POWER,
+LED power used to be U1.VUSB only.  Now:  battery -> MT3608 boost (5.0 V) -> POWER,  USB -> D2 -> POWER,
 and the boost is switched off by Q1 while USB is present (EN pulled low), so USB wins and the cell is not drained.
 
-  VBAT (U1.BAT+, after the rev 7 power switch) --L1--> SW --D1--> POWER      U26 MT3608B: IN=VBAT EN=BOOST_EN SW FB GND
+  VBAT (U1.BAT+, after the rev 7 power switch) --L1--> SW --D1--> POWER      U26 MT3608: IN=VBAT EN=BOOST_EN SW FB GND
   POWER --R2--> FB --R3--> GND                          5.0 V = 0.6 V x (1 + 110k / 15k)   (datasheet Fig.1 values)
   U1.VUSB (net VUSB) --D2--> POWER                      Q1 (2N7002): G=VUSB, S=GND, D=BOOST_EN;  R4 BOOST_EN->VBAT pull-up
   R5 VUSB->GND (gate pull-down);  C26/C28 = input, C27/C29 (+ existing C25) = output capacitors
@@ -78,7 +78,7 @@ R0402 = 'Resistor_SMD:R_0402_1005Metric'
 DSOD = 'Diode_SMD:D_SOD-123'
 # ref, lib symbol, value, footprint, (x, y) on the A4 sheet, {pin: net}
 PARTS = [
-    ('U26', 'Regulator_Switching:MT3608', 'MT3608B', 'Package_TO_SOT_SMD:SOT-23-6', (229.87, 172.72), {'5': 'VBAT', '4': 'BOOST_EN', '2': 'GND', '1': 'SW', '3': 'FB'}),
+    ('U26', 'Regulator_Switching:MT3608', 'MT3608','Package_TO_SOT_SMD:SOT-23-6', (229.87, 172.72), {'5': 'VBAT', '4': 'BOOST_EN', '2': 'GND', '1': 'SW', '3': 'FB'}),
     ('L1', 'Device:L', '10uH', 'Inductor_SMD:L_Bourns-SRN4018', (265.43, 172.72), {'1': 'VBAT', '2': 'SW'}),
     ('D1', 'Device:D_Schottky', '1N5819HW', DSOD, (229.87, 190.5), {'1': 'POWER', '2': 'SW'}),
     ('D2', 'Device:D_Schottky', '1N5819HW', DSOD, (254.0, 190.5), {'1': 'POWER', '2': 'VUSB'}),
@@ -129,7 +129,7 @@ def pwr_flag(x, y, n):
 
 def main():
     t = SCH.read_text(encoding='utf-8', newline='').replace('\r\n', '\n')
-    if '"MT3608B"' in t:
+    if '(symbol "Regulator_Switching:MT3608"' in t:
         sys.exit('already applied')
     # 1) embedded library symbols (C and R are already there)
     need = [('Device', 'L'), ('Device', 'D_Schottky'), ('Regulator_Switching', 'MT3608'), ('Transistor_FET', 'Q_NMOS_GSD'), ('Transistor_FET', 'Q_PMOS_GSD'),

@@ -4574,7 +4574,7 @@
 				)
 			)
 		)
-		(property "Value" "MT3608B"
+		(property "Value" "MT3608"
 			(at 0 2.4 180)
 			(layer "F.Fab")
 			(hide yes)

@@ -108,7 +108,7 @@ html = f'''<!doctype html>
 
 <header class="hero"><div>
 <h1>電池を<em>切れる</em>スイッチを追加。<br>配線と製造データは<em>整合</em>。</h1>
-<p class="lead">改訂7（{stats["w"]:.1f} × {stats["h"]:.1f} mm、68 部品）は、改訂6の昇圧（MT3608B）と USB／電池の自動切り替えに、電池をつなぐ・切る電源スイッチ（スライドスイッチ SW1 と P-MOSFET Q2）を加えた基板です。電池は消灯中も約 19 mA 流れ続けるため、スイッチで根元から切れるようにしました。
+<p class="lead">改訂7（{stats["w"]:.1f} × {stats["h"]:.1f} mm、68 部品）は、改訂6の昇圧（MT3608）と USB／電池の自動切り替えに、電池をつなぐ・切る電源スイッチ（スライドスイッチ SW1 と P-MOSFET Q2）を加えた基板です。電池は消灯中も約 19 mA 流れ続けるため、スイッチで根元から切れるようにしました。
 KiCad の DRC・ERC に加えて、銅箔の間隔、電源の電圧降下、ネットの連鎖、部品の位置、3D 干渉、製造データを別の方法でも確かめました。</p>
 <div class="verdict" id="verdict"><b>判定：回路の接続・形状・製造データに誤りは見つかりませんでした。</b>
 電池 → 電源スイッチ → 昇圧（5.0 V）→ LED の経路と、USB があるときは USB を優先する切り替え、スイッチ OFF で電池が切れる回路は、回路・基板・配線で確認できました。
@@ -123,7 +123,7 @@ KiCad の DRC・ERC に加えて、銅箔の間隔、電源の電圧降下、ネ
 <section><span class="lab">01 / WILL IT LIGHT?</span><h2>「ちゃんと動くか」の判定</h2>
 <div class="tw"><table><thead><tr><th>条件</th><th>判定</th><th>根拠と限界</th></tr></thead><tbody>
 {row('USB で給電して LED を点灯', '<span class="b ok">設計上は成立</span>', f'USB の 5 V → D2（ショットキー）→ POWER。Q1 が昇圧を止めるので電池は減らない。ダイオードの順電圧（約 0.4 V と見積り）を引いて LED は約 4.5 V。配線の損失は最遠 LED で {U1c["vdd_loss_worst_mV"]:.0f} mV。実機は未確認。')}
-{row('電池だけで LED を点灯', '<span class="b ok">設計上は成立</span>', f'電池（VBAT）→ L1 → MT3608B → D1 → POWER（5.0 V）。出力電圧は帰還抵抗 110 kΩ／15 kΩ で決まり、部品の公差を入れて {VLO:.2f}〜{VHI:.2f} V。<b>実機での起動・出力は未確認。</b>')}
+{row('電池だけで LED を点灯', '<span class="b ok">設計上は成立</span>', f'電池（VBAT）→ L1 → MT3608 → D1 → POWER（5.0 V）。出力電圧は帰還抵抗 110 kΩ／15 kΩ で決まり、部品の公差を入れて {VLO:.2f}〜{VHI:.2f} V。<b>実機での起動・出力は未確認。</b>')}
 {row('USB を抜く・挿す瞬間', '<span class="b warn">要確認</span>', 'USB を抜くと Q1 が切れて昇圧が起動する。起動までの間は、昇圧の IC を通らず電池からインダクタとダイオード経由で LED に約 3.4 V が届く。LED が一瞬暗くなる、または再起動する可能性がある。USB を挿すと Q1 が EN を落とし、USB 経由に切り替わる。')}
 {row('電源スイッチ ON／OFF（USB なし）', '<span class="b ok">設計上は成立</span>', '電池（BAT_RAW）→ Q2（P-MOSFET）→ VBAT。ON：SW1 がゲートを GND に落とし Q2 が導通。OFF：R6 がゲートをソースに保ち Q2 が切れ、ボディダイオードも電池 → VBAT を止める。OFF では電池の電流はほぼ 0（待機の約 19 mA は止まる）。<b>実機は未確認</b>（R7-01）。')}
 {row('電池をつないだまま USB で給電（充電）', '<span class="b ok">設計上は成立</span>', '電池 → Q2 → VBAT → XIAO の BAT+（ネット一致を確認）。ON のときは満充電まで充電できる（充電は XIAO の機能）。OFF で USB を挿すと、Q2 のボディダイオード経由で電池は 3.5 V 程度までしか充電されない。電池の極性・仕様は未確認。')}
@@ -146,15 +146,15 @@ KiCad の DRC・ERC に加えて、銅箔の間隔、電源の電圧降下、ネ
 <p class="src">根拠：回路図とネットリスト、基板の配線から計算した抵抗網（<code>gen/review_checks.py</code>）。AO3401A のピン配置（1 ゲート、2 ソース、3 ドレイン）と Rds(on) は一般的な仕様に基づく記述で、データシートでの照合は未実施です。</p></div>
 
 <div class="find warn"><span class="id">R6-01 ／ 要確認 ／ 改訂6で追加</span><h3>昇圧回路は実機で動かしていない。部品の調達も未確認</h3>
-<p>追加した 13 部品（MT3608B、10 µH インダクタ、ショットキー 2 個、MOSFET、10 µF ×4、抵抗 ×4）は、データシートの標準回路（Fig.1：5 V 出力、110 kΩ／15 kΩ）に沿って選び、定格の余裕を計算しました。
-入力電流の最大（全白・3.0 V の電池）は約 0.73 A で、インダクタの実効電流 1.2 A、飽和電流 1.3 A、ダイオード 1 A、MT3608B のスイッチ電流制限 4 A のいずれにも収まります。出力コンデンサは合計 30 µF（公称）で、データシートの推奨 22 µF 以上です。</p>
-<p>確認が必要なのは次の点です。①起動・5 V 出力・切り替え・効率・発熱・ノイズは、実機で測るまで分かりません。②MT3608B の LCSC 番号、Bourns SRN4018TA-100M の LCSC 番号、抵抗（110 kΩ、15 kΩ、100 kΩ）の LCSC 番号は確認できていません（BOM のリンクは検索ページ）。Fusion が調達できない場合の代替品は <code>fusion/BOM_detail.xlsx</code> に書きました。③インダクタの代替（Sunlord SWPA4020S100MT）は、パッド寸法を確認してから使ってください。</p>
-<p class="src">根拠：MT3608B データシート Rev1.1（Aerosemi、取得日 2026-11-06）、Bourns SRN4018TA-100M の仕様（販売店の掲載値）、ネットリスト。部品の入手性は検索結果の範囲です。</p></div>
+<p>追加した 13 部品（MT3608、10 µH インダクタ、ショットキー 2 個、MOSFET、10 µF ×4、抵抗 ×4）は、データシートの標準回路（Fig.1：5 V 出力、110 kΩ／15 kΩ）に沿って選び、定格の余裕を計算しました。
+入力電流の最大（全白・3.0 V の電池）は約 0.73 A で、インダクタの実効電流 1.2 A、飽和電流 1.3 A、ダイオード 1 A、昇圧 IC のスイッチ電流（MT3608B のデータシートでは制限 4 A、MT3608 の販売店掲載は 2 A）のいずれにも収まります。出力コンデンサは合計 30 µF（公称）で、データシートの推奨 22 µF 以上です。</p>
+<p>確認が必要なのは次の点です。①起動・5 V 出力・切り替え・効率・発熱・ノイズは、実機で測るまで分かりません。②U26 は MT3608B のデータシートで設計し、Seeed の部品ライブラリ（OPL）で記載が揃っている MT3608（LCSC C84817）に変更しました。ピン配置と基準電圧 0.6 V が同じことは販売店の掲載値で確認しただけで、MT3608 のデータシートとの項目別の照合は未実施です。Bourns SRN4018TA-100M、抵抗（110 kΩ、15 kΩ、100 kΩ）、AO3401A の LCSC 番号は確認できていません（BOM のリンクは検索ページ）。Fusion が調達できない場合の代替品は <code>fusion/BOM_detail.xlsx</code> に書きました。③インダクタの代替（Sunlord SWPA4020S100MT）は、パッド寸法を確認してから使ってください。</p>
+<p class="src">根拠：MT3608B データシート Rev1.1（Aerosemi、取得日 2026-11-06。発注品の MT3608 とは未照合）、Bourns SRN4018TA-100M の仕様（販売店の掲載値）、ネットリスト。部品の入手性は検索結果の範囲です。</p></div>
 
 <div class="find warn"><span class="id">R6-02 ／ 要確認 ／ 前回の指摘 07（電池の仕様）に対応</span><h3>電池の仕様と、電池から流れる電流</h3>
 <p>全白（LED 24 個で 0.37 A、5 V）のとき、電池から流れる電流は 3.7 V で約 {BP["3.7 V cell"]["I_in_A"]:.2f} A、3.0 V で約 {BP["3.0 V cell"]["I_in_A"]:.2f} A です（昇圧の効率 85 % の仮定）。ファームウェアの明るさ上限（128/255）では約半分です。
 容量 500 mAh の電池なら、全白で約 0.9 時間、上限どおりで約 1.7 時間の見積りです（概算で、実測ではありません）。容量が小さい電池（150 mAh 以下）は、全白で 4C 前後になるので避けてください。消灯中も昇圧と LED の待機電流で約 19 mA（概算）流れるため、使わないときは電源スイッチを OFF にしてください（R7-01）。</p>
-<p>電池は<b>保護回路付きの 1 セル（3.7 V）</b>を使ってください。MT3608B は入力 2.4 V 付近で止まりますが、電池の過放電を防ぐ回路は基板にありません（電源スイッチは手動です）。J1 の 1 番ピン（基板の「+」側）が電池の＋です。JST PH の電池ケーブルは売り場によって赤黒の並びが逆の場合があるので、実物の極性を確かめずにつなぐと、XIAO や電池を壊すことがあります。</p></div>
+<p>電池は<b>保護回路付きの 1 セル（3.7 V）</b>を使ってください。昇圧 IC は入力が 2.4 V 付近（MT3608B のデータシート値。MT3608 の掲載値は 2〜2.5 V 台）で止まりますが、電池の過放電を防ぐ回路は基板にありません（電源スイッチは手動です）。J1 の 1 番ピン（基板の「+」側）が電池の＋です。JST PH の電池ケーブルは売り場によって赤黒の並びが逆の場合があるので、実物の極性を確かめずにつなぐと、XIAO や電池を壊すことがあります。</p></div>
 
 <div class="find warn"><span class="id">R6-03 ／ 要確認 ／ 改訂6で追加</span><h3>昇圧の GND の戻り経路が 0.2 mm 幅で、許容電流に近い</h3>
 <p>基板には GND の面（ベタ）がなく、GND は 0.2 mm 幅の配線です。昇圧の入力電流が電池へ戻る経路は、全白・3.0 V の電池で最大 {bat_gnd["I_max_A"]:.2f} A が、幅 {bat_gnd["width_mm"]:.1f} mm の銅箔を通ります。同じ幅の外層の許容電流は、温度上昇 10 K で約 {rc["ampacity_A_10K"]:.2f} A（IPC-2221）で、ほぼ同じ値です。
@@ -196,7 +196,7 @@ ERC は、電池の＋と電源フラグ、BAT− と GND の端子の型の組�
 <div class="tw"><table><thead><tr><th>前回の指摘</th><th>現在</th><th>根拠</th></tr></thead><tbody>
 {row('01 LED の VDD と DOUT が逆', '<span class="b ok">解決</span>', 'パッド 1=DOUT（左上）、2=VDD（右上）、3=GND（左下）、4=DIN（右下）。LED 資料 p.10 の上面図と一致。パッドの機能（ネット）は全 24 個で確認。座標は U2・U3 で確認（全 LED が同じフットプリントで、向きは 0°/180° のみ）。')}
 {row('02 電源・GND・24 段の信号を配線', '<span class="b ok">解決</span>', 'DRC 未接続 0。ネットの連鎖を基板上で確認（下の一覧）。')}
-{row('03 電池単独の LED 給電', '<span class="b ok">解決（設計・実装）</span>', '昇圧（MT3608B）と USB／電池の自動切り替えを追加。<b>実機は未確認</b>（R6-01）。')}
+{row('03 電池単独の LED 給電', '<span class="b ok">解決（設計・実装）</span>', '昇圧（MT3608）と USB／電池の自動切り替えを追加。<b>実機は未確認</b>（R6-01）。')}
 {row('04 LED 近傍のコンデンサ', '<span class="b ok">解決</span>', f'C1〜C24（100 nF）が各 LED の真裏、C25（10 µF）が入口。LED のパッド〜コンデンサ間の銅箔の長さは平均 {rc["decoupling"]["mean_power_path_mm"]:.1f} mm、最大 {rc["decoupling"]["max_power_path_mm"]:.1f} mm（GND 側 最大 {rc["decoupling"]["max_gnd_path_mm"]:.1f} mm）。')}
 {row('05 3.3 V の信号', '<span class="b warn">条件付き</span>', '100 Ω の直列抵抗 R1 を実装。しきい値は満たす見込み。実波形は未測定。')}
 {row('06 ファームウェア', '<span class="b warn">コードあり・未検証</span>', 'D6・24 個・GRB・明るさ上限 128。電池でも動くよう、USB 給電のときだけ動く処理を削除。未コンパイル・未書き込み。')}
@@ -248,14 +248,15 @@ ERC は、電池の＋と電源フラグ、BAT− と GND の端子の型の組�
 <li><b>電源スイッチの動作</b>（ON／OFF での導通、OFF のときの電池電流、ON の瞬間の突入電流、OFF で USB を挿したときの充電、SW1 の ON の向き）。AO3401A のピン配置・Rds(on) のデータシート照合。</li>
 <li>実際の基板の製造、はんだ付け、通電、LED の点灯、温度、電池での持続時間、BLE の通信距離、ペンダントとしての重さ・つり合い。</li>
 <li>ファームウェアのコンパイル、書き込み、コンソールとの実機接続。</li>
-<li>昇圧部品と電源スイッチ部品の調達（MT3608B、インダクタ、AO3401A、抵抗の LCSC 番号と在庫。SW1 の CHS-01A は LCSC C132834 の掲載を確認）と、インダクタ代替品のパッド寸法。</li>
+<li><b>昇圧 IC を MT3608B から MT3608 に変えたこと</b>（Seeed の OPL で MT3608B は行が空欄で、MT3608 は記載が揃っていたため）。データシートの項目別の照合（基準電圧、電流制限、EN のしきい値、入力の下限、ピン配置）は未実施。MT3608L は 6 番ピンが電流制限用の OC で、別部品として扱う。</li>
+<li>昇圧部品と電源スイッチ部品の調達（インダクタ、AO3401A、抵抗の LCSC 番号と在庫。SW1 の CHS-01A は LCSC C132834 の掲載を確認）と、インダクタ代替品のパッド寸法。</li>
 <li>Seeed Fusion の DFM 確認・見積・受入れ（ビアの環、穴・ビアの間隔、組立の部品間隔、基準マーク、XIAO を裏面に実装する工程は、公開ページで規定を確認できませんでした）。</li>
 <li>XIAO の底面パッド・アンテナ・充電の仕様の最新版との照合（Seeed の回路図は v1.1 を使用）。BAT− が GND であることの実物での導通確認。</li>
 <li>LED の最大定格・実際の購入ロットの仕様（資料は XINGLIGHT の公開データシート）。</li>
 <li>耳の強度は概算で、実物の引っ張りや衝撃の試験はありません。</li></ul></section>
 
 <footer>測定・生成：<code>gen/review_checks.py</code>（抵抗網・ネット・位置）、<code>gen/check_interference.py</code>（3D 干渉）、厳しい規則の DRC（<code>gen/strict_drc.py</code> → <code>gen/_runs/strict_summary.json</code>）、<code>gen/make_review.py</code>。
-旧レビュー：<code>design/review-rev6.html</code>、<code>design/review-rev5.html</code>、<code>design/review-rev3-rev4.html</code>　比較資料：<code>design/comparison-rev4-rev5.html</code>　Fusion 公開仕様：seeedstudio.com の製造仕様 wiki と Fusion PCB のページ。　MT3608B：Aerosemi データシート Rev1.1。</footer>
+旧レビュー：<code>design/review-rev6.html</code>、<code>design/review-rev5.html</code>、<code>design/review-rev3-rev4.html</code>　比較資料：<code>design/comparison-rev4-rev5.html</code>　Fusion 公開仕様：seeedstudio.com の製造仕様 wiki と Fusion PCB のページ。　設計の根拠：MT3608B データシート Rev1.1（Aerosemi）。発注品は MT3608。</footer>
 </main></body></html>'''
 (ROOT / 'review.html').write_text(html, encoding='utf-8')
 print('wrote review.html', round((ROOT / 'review.html').stat().st_size / 1e3), 'kB')

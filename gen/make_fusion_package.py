@@ -42,11 +42,11 @@ CAT = {
         pkg='SMD, side entry', lcsc='C160352',
         link='https://www.lcsc.com/product-detail/image/B2B-PH-SM4-TB-LF-SN_C160352.html',
         alt='', note='Battery connector. Pad 1 = BAT+ (left, "+" on the silkscreen), pad 2 = BAT-. Datasheet: jst-mfg.com ePH.pdf'),
-    ('MT3608B',): dict(
-        mpn='MT3608B', mfr='Aerosemi', desc='1.2 MHz step-up converter, 2.5-24 V in, 4 A switch, adjustable output, SOT-23-6',
-        pkg='SOT-23-6', lcsc='', link='https://www.lcsc.com/search?q=MT3608B',
-        alt='MT3608 (same SOT-23-6 pinout: 1 SW, 2 GND, 3 FB, 4 EN, 5 VIN, 6 NC)',
-        note='Pin 1 = SW (see detail E). Output 5.0 V = 0.6 V x (1 + 110k/15k). Battery to LED boost; switched off by Q1 while USB is present.'),
+    ('MT3608',): dict(
+        mpn='MT3608', mfr='Aerosemi (XI\'AN Aerosemi Tech)', desc='1.2 MHz step-up converter, 2 A class, 2-24 V in, adjustable output, SOT-23-6',
+        pkg='SOT-23-6', lcsc='C84817', link='https://lcsc.com/product-detail/DC-DC-Converters_MT3608_C84817.html',
+        alt='MT3608B (LCSC C19189893; the Seeed OPL row is incomplete: no package/description). MT3608L (LCSC C2932326; pin 6 is the OC current-limit pin, leave it open for the 2.5 A default)',
+        note='Pin 1 = SW (see detail E). Output 5.0 V = 0.6 V x (1 + 110k/15k). Battery to LED boost; switched off by Q1 while USB is present. In the Seeed OPL (Aerosemi and XI\'AN Aerosemi rows, SOT23-6). The design was checked against the MT3608B datasheet; MT3608 has the same pinout and 0.6 V reference (distributor listings), a line-by-line datasheet comparison is still open.'),
     ('10uH',): dict(
         mpn='SRN4018TA-100M', mfr='Bourns', desc='Shielded power inductor 10 uH, Irms 1.2 A, Isat 1.3 A, DCR 0.15 ohm max, 4.0 x 4.0 x 1.8 mm',
         pkg='4.0 x 4.0 mm SMD', lcsc='', link='https://www.digikey.com/en/products/result?keywords=SRN4018TA-100M',
@@ -102,7 +102,7 @@ for key, ps in groups.items():
     refs = sorted((p['ref'] for p in ps), key=natkey)
     sides = sorted({p['side'] for p in ps})
     lines.append(dict(refs=refs, qty=len(refs), sides='/'.join(sides), value=key[0], fp=ps[0]['fp'], **c))
-order = {'102010448': 0, 'B2B-PH-SM4-TB': 1, 'XL-1010RGBC-WS2812B': 2, 'MT3608B': 3, '10uH': 4, '1N5819HW': 5, '2N7002': 6, '10uF': 7, '100nF': 8, '100': 9, '110k': 10, '15k': 11, '100k': 12, 'AO3401A': 13, 'SLIDE_SW': 14}
+order = {'102010448': 0, 'B2B-PH-SM4-TB': 1, 'XL-1010RGBC-WS2812B': 2, 'MT3608': 3, '10uH': 4, '1N5819HW': 5, '2N7002': 6, '10uF': 7, '100nF': 8, '100': 9, '110k': 10, '15k': 11, '100k': 12, 'AO3401A': 13, 'SLIDE_SW': 14}
 lines.sort(key=lambda l: order[l['value']])
 assert sum(l['qty'] for l in lines) == len(parts) == 68
 
@@ -289,7 +289,7 @@ for title, refs, sc, notes in (
     ('Detail F - power switch SW1, Q2 and R6, top', ['SW1', 'Q2', 'R6'], 14,
      ['SW1 (Nidec Copal CHS-01A, SMD slide switch): no polarity; ON is the end marked ON on the body. Q2 SOT-23: 1 gate, 2 source (battery side), 3 drain (VBAT after the switch).',
       'R6 (100 kohm 0402) is non-polarized.']),
-    ('Detail E - battery boost U26 (MT3608B), L1, D1, D2, Q1, top', ['U26', 'L1', 'D1', 'D2', 'Q1'], 14,
+    ('Detail E - battery boost U26 (MT3608), L1, D1, D2, Q1, top', ['U26', 'L1', 'D1', 'D2', 'Q1'], 14,
      ['U26 SOT-23-6: pad 1 = SW is on the side with three pads 1-2-3 (pad numbers are drawn). Pins: 1 SW, 2 GND, 3 FB, 4 EN, 5 VIN, 6 NC.',
       'D1 and D2: cathode (bar on the part) at pad 1. Q1 SOT-23: 1 gate, 2 source, 3 drain. L1 non-polarized.',
       'C26-C29 (10 uF 0805) and R2-R5 (0402) are non-polarized; C25..C29 are all the 10 uF part.']),

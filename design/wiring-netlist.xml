@@ -1169,7 +1169,7 @@
       <tstamps>d403e4d1-23a3-4c5e-8999-6b9133036268</tstamps>
     </comp>
     <comp ref="U26">
-      <value>MT3608B</value>
+      <value>MT3608</value>
       <footprint>Package_TO_SOT_SMD:SOT-23-6</footprint>
       <datasheet>~</datasheet>
       <fields>
