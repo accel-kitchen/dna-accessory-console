@@ -753,16 +753,30 @@
     n.textContent = msg || "";
   }
 
-  // ---- Web Serial ----------------------------------------------------------------------------
-  const Dev = { port: null, writer: null, reader: null, connected: false, queue: Promise.resolve(), waiter: null, buf: "", sent: {} };
+  // ---- Device link: Web Serial (USB) or Web Bluetooth (Nordic UART Service) --------------------
+  // Both carry the same line protocol. Dev.send(bytes) writes to the device; incoming bytes go to ingest().
+  const Dev = { kind: "", send: null, port: null, writer: null, reader: null, ble: null, bleRx: null, bleTx: null, bleOnData: null,
+                connected: false, queue: Promise.resolve(), waiter: null, buf: "", sent: {} };
   const enc = new TextEncoder();
+  const NUS = { service: "6e400001-b5a3-f393-e0a9-e50e24dcca9e", rx: "6e400002-b5a3-f393-e0a9-e50e24dcca9e", tx: "6e400003-b5a3-f393-e0a9-e50e24dcca9e" };
+  const BLE_CHUNK = 20;   // bytes per write: fits the default 23-byte ATT MTU, which Web Bluetooth cannot raise
 
   function setConn(on, label) {
     Dev.connected = on;
     const pill = $("connPill");
-    pill.textContent = label || (on ? "接続中" : "未接続");
+    const who = Dev.name ? "：" + Dev.name : "";
+    pill.textContent = label || (on ? (Dev.kind === "ble" ? "接続中（Bluetooth）" : "接続中（USB）") + who : "未接続");
+    $("devName").disabled = $("btnName").disabled = !(on && Dev.nameOk);
+    $("btnIdent").disabled = !(on && Dev.identOk);
+    if (!on) {
+      $("devName").value = "";
+      $("devInfo").textContent = "接続すると、機器の名前とIDが出ます。名前はBluetoothの一覧に表示され、機器に保存されます（24バイトまで。日本語は1文字3バイトなので8文字まで）。";
+    }
     pill.className = "pill" + (on ? " on" : "");
-    $("btnConnect").textContent = on ? "切断" : "接続";
+    $("btnConnect").textContent = on ? "切断" : "USB接続";
+    $("btnConnect").hidden = on && Dev.kind === "ble";
+    $("btnConnectBle").textContent = on ? "切断" : "Bluetooth接続";
+    $("btnConnectBle").hidden = on && Dev.kind !== "ble";
     ["btnSend", "btnSave", "btnRead", "btnTest"].forEach((id) => ($(id).disabled = !on));
   }
 
@@ -771,19 +785,22 @@
     log("← " + line);
     if (Dev.waiter) Dev.waiter(line);
   }
+  const decoder = new TextDecoder();
+  function ingest(bytes) {
+    Dev.buf += decoder.decode(bytes, { stream: true });
+    let idx;
+    while ((idx = Dev.buf.indexOf("\n")) >= 0) {
+      onLine(Dev.buf.slice(0, idx).replace(/\r$/, ""));
+      Dev.buf = Dev.buf.slice(idx + 1);
+    }
+  }
   async function readLoop() {
-    const dec = new TextDecoder();
     const reader = Dev.reader;
     try {
       for (;;) {
         const { value, done } = await reader.read();
         if (done) break;
-        Dev.buf += dec.decode(value, { stream: true });
-        let idx;
-        while ((idx = Dev.buf.indexOf("\n")) >= 0) {
-          onLine(Dev.buf.slice(0, idx).replace(/\r$/, ""));
-          Dev.buf = Dev.buf.slice(idx + 1);
-        }
+        ingest(value);
       }
     } catch (e) {
       log("受信エラー: " + e.message);
@@ -795,7 +812,7 @@
   function cmd(line, opts) {
     opts = opts || {};
     const run = () => new Promise(async (resolve, reject) => {
-      if (!Dev.writer) return reject(new Error("未接続"));
+      if (!Dev.send) return reject(new Error("未接続"));
       const lines = [];
       const timer = setTimeout(() => { Dev.waiter = null; reject(new Error("応答なし: " + line.slice(0, 20))); }, opts.timeout || 3000);
       Dev.waiter = (l) => {
@@ -804,7 +821,7 @@
         if (done) { clearTimeout(timer); Dev.waiter = null; resolve(lines); }
       };
       log("→ " + (line.length > 60 ? line.slice(0, 60) + "…" : line));
-      try { await Dev.writer.write(enc.encode(line + "\n")); }
+      try { await Dev.send(enc.encode(line + "\n")); }
       catch (e) { clearTimeout(timer); Dev.waiter = null; reject(e); }
     });
     const p = Dev.queue.then(run);
@@ -812,6 +829,71 @@
     return p;
   }
   const lastOf = (lines) => lines[lines.length - 1] || "";
+
+  // After the link is up: identify the firmware and read its limits.
+  async function handshake() {
+    setConn(true, "接続処理中…");
+    const hello = lastOf(await cmd("HELLO"));
+    const m = /maxbri=(\d+)/.exec(hello);
+    if (!/^OK DNA-LED/.test(hello)) throw new Error("DNA-LEDのファームウェアではありません: " + hello);
+    if (m) S.maxBri = Math.min(255, parseInt(m[1], 10));
+    const fs = /fs=(\d)/.exec(hello);
+    const id = /id=([0-9A-Fa-f]+)/.exec(hello);
+    Dev.id = id ? id[1].toUpperCase() : "";
+    // NAME is only in firmware built after 2026-12; older firmware answers ERR and the name field stays off
+    const nm = /^OK NAME (.*)$/.exec(lastOf(await cmd("NAME")));
+    Dev.nameOk = !!nm;
+    Dev.name = nm ? nm[1] : "";
+    showName();
+    setConn(true);
+    $("btnSave").disabled = fs ? fs[1] !== "1" : false;
+    renderOutput();
+    log("接続しました");
+    // blink the board once on connect, so you can see which one answered (firmware without IDENT just says ERR)
+    Dev.identOk = /^OK/.test(lastOf(await cmd("IDENT").catch(() => [""])));
+    setConn(true);
+  }
+  async function identify() {
+    try {
+      const r = lastOf(await cmd("IDENT"));
+      if (!/^OK/.test(r)) throw new Error(r);
+      log("基板を点滅させています（約2.4秒）");
+    } catch (e) { notice("点滅させられませんでした: " + e.message); }
+  }
+  function showName() {
+    $("devName").value = Dev.name;
+    $("devInfo").textContent = Dev.nameOk
+      ? `ID ${Dev.id || "?"}（変わらない番号。同じ名前の機器を見分けるときに使う）。名前は24バイトまで（日本語は8文字まで）。`
+      : "この機器のファームウェアは名前の変更に対応していません。新しいスケッチを書き込んでください。";
+  }
+
+  // Name rules mirror the firmware: 1-24 bytes of UTF-8, no control characters.
+  async function saveName() {
+    const name = $("devName").value.trim();
+    const bytes = enc.encode(name).length;
+    if (!name) { notice("名前を入れてください。"); return; }
+    if (bytes > 24) { notice(`名前が長すぎます（${bytes}バイト、24バイトまで。日本語は1文字3バイト）。`); return; }
+    if (/[\u0000-\u001f\u007f]/.test(name)) { notice("名前に使えない文字が入っています。"); return; }
+    notice("");
+    try {
+      const r = lastOf(await cmd("NAME " + name));
+      const m = /^OK NAME (.*)$/.exec(r);
+      if (!m) throw new Error(r);
+      Dev.name = m[1];
+      showName();
+      setConn(true);
+      log("名前を保存しました: " + Dev.name);
+      if (Dev.kind === "ble") log("Bluetoothの一覧の表示は、ブラウザが古い名前を覚えていて、すぐに変わらないことがあります");
+    } catch (e) {
+      notice("名前を保存できませんでした: " + e.message);
+    }
+  }
+
+  function connectFailed(e, cancelMsg) {
+    if (e && e.name === "NotFoundError") { log(cancelMsg); }
+    else { log("接続失敗: " + (e && e.message)); notice("接続できませんでした: " + (e && e.message)); }
+    return teardown();
+  }
 
   async function connect() {
     if (!("serial" in navigator)) { notice("このブラウザはWeb Serialに対応していません。ChromeまたはEdgeで開いてください。"); return; }
@@ -821,31 +903,59 @@
       await Dev.port.open({ baudRate: 115200 });
       Dev.writer = Dev.port.writable.getWriter();
       Dev.reader = Dev.port.readable.getReader();
+      Dev.kind = "usb";
+      Dev.send = (bytes) => Dev.writer.write(bytes);
       Dev.buf = ""; Dev.sent = {};
       readLoop();
-      setConn(true, "接続処理中…");
-      const hello = lastOf(await cmd("HELLO"));
-      const m = /maxbri=(\d+)/.exec(hello);
-      if (!/^OK DNA-LED/.test(hello)) throw new Error("DNA-LEDのファームウェアではありません: " + hello);
-      if (m) S.maxBri = Math.min(255, parseInt(m[1], 10));
-      const fs = /fs=(\d)/.exec(hello);
-      setConn(true, "接続中");
-      $("btnSave").disabled = fs ? fs[1] !== "1" : false;
-      renderOutput();
-      log("接続しました");
+      await handshake();
     } catch (e) {
-      if (e && e.name === "NotFoundError") { log("ポートの選択がキャンセルされました"); }
-      else { log("接続失敗: " + (e && e.message)); notice("接続できませんでした: " + (e && e.message)); }
-      await teardown();
+      await connectFailed(e, "ポートの選択がキャンセルされました");
     }
   }
+
+  // Bluetooth LE: Nordic UART Service. Lines are written in 20-byte pieces; replies arrive as notifications.
+  async function connectBle() {
+    if (!("bluetooth" in navigator)) { notice("このブラウザはWeb Bluetoothに対応していません。ChromeまたはEdgeで開いてください。"); return; }
+    notice("");
+    try {
+      Dev.ble = await navigator.bluetooth.requestDevice({ filters: [{ services: [NUS.service] }] });
+      Dev.ble.addEventListener("gattserverdisconnected", () => { if (Dev.connected) teardown("Bluetoothが切れました"); });
+      log("Bluetooth接続中: " + (Dev.ble.name || "DNA-LED"));
+      const server = await Dev.ble.gatt.connect();
+      const svc = await server.getPrimaryService(NUS.service);
+      Dev.bleRx = await svc.getCharacteristic(NUS.rx);
+      Dev.bleTx = await svc.getCharacteristic(NUS.tx);
+      Dev.bleOnData = (ev) => ingest(new Uint8Array(ev.target.value.buffer));
+      Dev.bleTx.addEventListener("characteristicvaluechanged", Dev.bleOnData);
+      await Dev.bleTx.startNotifications();
+      Dev.kind = "ble";
+      Dev.send = async (bytes) => {
+        for (let i = 0; i < bytes.length; i += BLE_CHUNK) {
+          const piece = bytes.subarray(i, i + BLE_CHUNK);
+          if (Dev.bleRx.writeValueWithoutResponse) await Dev.bleRx.writeValueWithoutResponse(piece);
+          else await Dev.bleRx.writeValue(piece);
+        }
+      };
+      Dev.buf = ""; Dev.sent = {};
+      await handshake();
+    } catch (e) {
+      await connectFailed(e, "機器の選択がキャンセルされました");
+    }
+  }
+
   async function teardown(msg) {
     const wasOn = Dev.connected;
     Dev.connected = false;
     try { if (Dev.reader) { await Dev.reader.cancel().catch(() => {}); Dev.reader.releaseLock(); } } catch (e) { /* ignore */ }
     try { if (Dev.writer) { Dev.writer.releaseLock(); } } catch (e) { /* ignore */ }
     try { if (Dev.port) await Dev.port.close(); } catch (e) { /* ignore */ }
-    Dev.port = Dev.writer = Dev.reader = null;
+    try { if (Dev.bleTx && Dev.bleOnData) Dev.bleTx.removeEventListener("characteristicvaluechanged", Dev.bleOnData); } catch (e) { /* ignore */ }
+    try { if (Dev.ble && Dev.ble.gatt && Dev.ble.gatt.connected) Dev.ble.gatt.disconnect(); } catch (e) { /* ignore */ }
+    Dev.port = Dev.writer = Dev.reader = Dev.send = null;
+    Dev.ble = Dev.bleRx = Dev.bleTx = Dev.bleOnData = null;
+    Dev.kind = "";
+    Dev.name = Dev.id = "";
+    Dev.nameOk = Dev.identOk = false;
     Dev.waiter = null;
     Dev.sent = {};
     setConn(false);
@@ -947,6 +1057,10 @@
   // ---- wiring ----------------------------------------------------------------------------------
   function wire() {
     $("btnConnect").addEventListener("click", () => (Dev.connected ? teardown("切断しました") : connect()));
+    $("btnConnectBle").addEventListener("click", () => (Dev.connected ? teardown("切断しました") : connectBle()));
+    $("btnName").addEventListener("click", saveName);
+    $("btnIdent").addEventListener("click", identify);
+    $("devName").addEventListener("keydown", (e) => { if (e.key === "Enter") saveName(); });
     $("btnSend").addEventListener("click", () => sendAll(true));
     $("btnSave").addEventListener("click", async () => { await sendAll(true); await simple("SAVE", "フラッシュに保存しました"); });
     $("btnRead").addEventListener("click", readBack);
@@ -977,10 +1091,13 @@
     $("fileImport").addEventListener("change", (e) => { const f = e.target.files[0]; if (f) importJson(f); e.target.value = ""; });
 
     if ("serial" in navigator) {
-      navigator.serial.addEventListener("disconnect", () => { if (Dev.connected) teardown("USBが外れました"); });
+      navigator.serial.addEventListener("disconnect", () => { if (Dev.connected && Dev.kind === "usb") teardown("USBが外れました"); });
     } else {
-      notice("このブラウザはWeb Serialに対応していないため、機器には接続できません（画面での学習・プレビューは使えます）。ChromeまたはEdgeで開いてください。");
       $("btnConnect").disabled = true;
+    }
+    if (!("bluetooth" in navigator)) $("btnConnectBle").disabled = true;
+    if (!("serial" in navigator) && !("bluetooth" in navigator)) {
+      notice("このブラウザはWeb SerialにもWeb Bluetoothにも対応していないため、機器には接続できません（画面での学習・プレビューは使えます）。ChromeまたはEdgeで開いてください。");
     }
   }
 

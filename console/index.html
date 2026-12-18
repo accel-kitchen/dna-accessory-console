@@ -26,7 +26,8 @@
     </a>
     <div class="conn">
       <span id="connPill" class="pill">未接続</span>
-      <button id="btnConnect" class="btn btn-primary" type="button">接続</button>
+      <button id="btnConnect" class="btn btn-primary" type="button" title="USBケーブルで接続（Web Serial）">USB接続</button>
+      <button id="btnConnectBle" class="btn" type="button" title="Bluetoothで接続（Web Bluetooth）">Bluetooth接続</button>
     </div>
   </div>
 </header>
@@ -156,6 +157,15 @@
 
       <!-- 04 機器 -->
       <div class="tabpanel" id="p-device" role="tabpanel" aria-labelledby="tab-device" hidden>
+        <section class="card">
+          <h2>名前 <em>name</em></h2>
+          <div class="row">
+            <input type="text" id="devName" maxlength="24" placeholder="例：リビング、ケンのDNA" aria-label="機器の名前" disabled>
+            <button id="btnName" class="btn btn-ghost" type="button" disabled>名前を保存</button>
+            <button id="btnIdent" class="btn btn-soft" type="button" disabled title="つないでいる基板が白く8回点滅します">この基板を光らせる</button>
+          </div>
+          <p class="lead" id="devInfo">接続すると、機器の名前とIDが出ます。名前はBluetoothの一覧に表示され、機器に保存されます（24バイトまで。日本語は1文字3バイトなので8文字まで）。</p>
+        </section>
         <section class="card">
           <h2>出力 <em>output</em></h2>
           <label class="slider">明るさ <output id="briOut"></output><input type="range" id="bri" min="0" max="128" step="1"></label>

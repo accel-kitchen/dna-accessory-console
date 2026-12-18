@@ -1,5 +1,5 @@
 // DNA accessory console firmware: 24 x XL-1010RGBC-WS2812B on one data line
-// (XIAO nRF52840, D6/TX -> R1 100 ohm -> U2.DIN), driven by text commands over USB serial.
+// (XIAO nRF52840, D6/TX -> R1 100 ohm -> U2.DIN), driven by text commands over USB serial or BLE (Nordic UART Service).
 //
 // Chain order = reference order: pixel 0 = U2, pixel 1 = U3, ... pixel 23 = U25.
 // Pair k = pixels 2k (strand A) and 2k+1 (strand B). Codon c = pairs 3c..3c+2 (pixels 6c..6c+5).
@@ -15,13 +15,17 @@
 // MAX_BRIGHTNESS low on a small battery.
 // Power switch SW1 (rev 7): it connects / disconnects the battery (via the P-MOSFET Q2). With SW1 off and no USB cable nothing is powered;
 // with SW1 off and USB plugged in the board runs from USB, and the battery is only charged to about 3.5 V (switch on to charge fully).
-// NOT compiled or flashed in the session that wrote it: build it once and check the points in README.md.
+// Built with the Seeed nRF52 core 1.1.13 and flashed to three boards; what is and is not verified is listed in README.md.
 //
 // Bring-up order (review item 06): 1) the start-up walk proves all 24 stages at low brightness,
 // 2) check current and the farthest LED's VDD before raising MAX_BRIGHTNESS above ~25 % of 255
 //    (full white is about 0.37 A @ 5 V: USB or about 0.7 A from a 3.0 V cell through the boost converter).
 #include <Adafruit_NeoPixel.h>
 #include <nrf.h>
+#define DNA_USE_BLE 1            // 1: BLE UART (Nordic UART Service) as a second link to the web console, 0: USB only
+#if DNA_USE_BLE
+#include <bluefruit.h>
+#endif
 #include <ctype.h>
 #include <math.h>
 #include <stdlib.h>
@@ -41,6 +45,12 @@ using namespace Adafruit_LittleFS_Namespace;
 #define BRIGHTNESS 40            // 0..255, start-up value; the console may raise it up to MAX_BRIGHTNESS
 #define MAX_BRIGHTNESS 128       // hard cap applied here, whatever the console asks for
 #define DNA_LINE_MAX 192             // longest line: "F 15 " + 144 hex digits
+
+typedef struct {                     // input line buffer of one link (defined here so Arduino's generated prototypes see it)
+  char buf[DNA_LINE_MAX];
+  size_t len;
+  bool overflow;
+} LineRx;
 #define CFG_PATH "/dna.cfg"
 #define FRAME_MS 20              // render period
 
@@ -89,7 +99,26 @@ static void setDefaults() {
 static uint8_t outBuf[N_LEDS][3];
 static bool outValid = false;
 
+// "Which board is this?": all 24 blink white for IDENT_MS, at a fixed level so it shows even at brightness 0.
+// About 70 mA from USB (0.37 A full white x 48/255); the saved pattern resumes afterwards.
+#define IDENT_MS 2400
+#define IDENT_HALF_MS 150                         // on 150 ms, off 150 ms: 8 blinks
+#define IDENT_LEVEL 48
+static bool identOn = false;
+static uint32_t identStart = 0;
+
+static bool renderIdent(uint32_t now) {
+  if (!identOn) return false;
+  uint32_t t = now - identStart;                  // wrap-safe
+  if (t >= IDENT_MS) { identOn = false; outValid = false; return false; }
+  uint8_t v = ((t / IDENT_HALF_MS) % 2 == 0) ? IDENT_LEVEL : 0;
+  for (int i = 0; i < N_LEDS; i++) strip.setPixelColor(i, v, v, v);
+  strip.show();
+  return true;
+}
+
 static void render(uint32_t now) {
+  if (renderIdent(now)) return;
   uint8_t fi = (nFrames > 1) ? (uint8_t)((now / holdMs) % nFrames) : 0;
   uint32_t stepMs = 60 + (10 - speedSel) * 60;   // 60 ms (fast) .. 600 ms (slow)
   uint8_t scale[N_LEDS];
@@ -179,7 +208,53 @@ static int hexVal(char c) {
   return -1;
 }
 
-static void say(bool loud, const char* s) { if (loud) Serial.println(s); }
+// Replies go to whichever link the command came from (USB serial or BLE UART).
+static Print* reply = &Serial;
+
+// ---- board name (shown in the Bluetooth device list) and fixed ID ------------------------------------
+// The name is kept in its own file, not in /dna.cfg: DEF / CLR / LOAD and the DUMP format do not touch it.
+#define NAME_MAX 24                      // bytes of UTF-8 (a Japanese character is 3 bytes); the scan response holds 29
+#define NAME_PATH "/name.txt"
+static char devId[5];                    // last 4 hex digits of the chip's BLE address: never changes
+static char devName[NAME_MAX + 1];
+
+static void applyName();                 // BLE: re-advertise under the current name (defined in the BLE section)
+
+static void defaultName() { snprintf(devName, sizeof(devName), "DNA-LED-%s", devId); }
+
+static bool validName(const char* s) {
+  size_t n = strlen(s);
+  if (n == 0 || n > NAME_MAX) return false;
+  for (size_t i = 0; i < n; i++) {
+    unsigned char c = (unsigned char)s[i];
+    if (c < 0x20 || c == 0x7F) return false;
+  }
+  return true;
+}
+
+#if DNA_USE_FS
+static void loadName() {
+  File f(InternalFS);
+  if (!f.open(NAME_PATH, FILE_O_READ)) return;
+  char buf[NAME_MAX + 1];
+  int n = f.read(buf, NAME_MAX);
+  f.close();
+  if (n <= 0) return;
+  buf[n] = 0;
+  if (validName(buf)) strcpy(devName, buf);
+}
+
+static bool saveName() {
+  InternalFS.remove(NAME_PATH);
+  File f(InternalFS);
+  if (!f.open(NAME_PATH, FILE_O_WRITE)) return false;
+  f.write((const uint8_t*)devName, strlen(devName));
+  f.close();
+  return true;
+}
+#endif
+
+static void say(bool loud, const char* s) { if (loud) reply->println(s); }
 
 static void dumpTo(Print& out) {                 // same text the console sends, so it doubles as the save format
   out.print("N ");  out.println(nFrames);
@@ -243,11 +318,25 @@ static void execLine(char* line, bool loud) {
 
   if (!strcmp(cmd, "HELLO")) {
     if (loud) {
-      Serial.print("OK DNA-LED 1 leds=" ); Serial.print(N_LEDS);
-      Serial.print(" frames=");            Serial.print(MAX_FRAMES);
-      Serial.print(" maxbri=");            Serial.print(MAX_BRIGHTNESS);
-      Serial.print(" fs=");                Serial.println(DNA_USE_FS);
+      reply->print("OK DNA-LED 1 leds=" ); reply->print(N_LEDS);
+      reply->print(" frames=");            reply->print(MAX_FRAMES);
+      reply->print(" maxbri=");            reply->print(MAX_BRIGHTNESS);
+      reply->print(" fs=");                reply->print(DNA_USE_FS);
+      reply->print(" id=");                reply->println(devId);
     }
+  } else if (!strcmp(cmd, "NAME")) {      // "NAME" asks, "NAME <text>" sets (the rest of the line, spaces allowed)
+    while (*p == ' ') p++;
+    char* e = p + strlen(p);
+    while (e > p && e[-1] == ' ') *--e = 0;
+    if (*p) {
+      if (!validName(p)) { say(loud, "ERR NAME <1-24 bytes, no control characters>"); return; }
+      strcpy(devName, p);
+      applyName();
+#if DNA_USE_FS
+      if (!saveName()) { say(loud, "ERR name not saved"); return; }
+#endif
+    }
+    if (loud) { reply->print("OK NAME "); reply->println(devName); }
   } else if (!strcmp(cmd, "F")) {
     char* idx = nextTok(p);
     char* hex = nextTok(p);
@@ -272,7 +361,7 @@ static void execLine(char* line, bool loud) {
   } else if (!strcmp(cmd, "B")) {
     if (!parseInt(nextTok(p), 0, 255, v)) { say(loud, "ERR B <0-255>"); return; }
     brightness = (uint8_t)(v > MAX_BRIGHTNESS ? MAX_BRIGHTNESS : v);
-    if (loud) { Serial.print("OK "); Serial.println(brightness); }
+    if (loud) { reply->print("OK "); reply->println(brightness); }
   } else if (!strcmp(cmd, "FX")) {
     if (!parseInt(nextTok(p), 0, 4, v)) { say(loud, "ERR FX <0-4>"); return; }
     fx = (uint8_t)v;
@@ -282,7 +371,7 @@ static void execLine(char* line, bool loud) {
     speedSel = (uint8_t)v;
     say(loud, "OK");
   } else if (!strcmp(cmd, "DUMP")) {
-    if (loud) { dumpTo(Serial); Serial.println("END"); }
+    if (loud) { dumpTo(*reply); reply->println("END"); }
   } else if (!strcmp(cmd, "CLR")) {
     memset(frames, 0, sizeof(frames));
     nFrames = 1;
@@ -291,6 +380,10 @@ static void execLine(char* line, bool loud) {
   } else if (!strcmp(cmd, "DEF")) {
     setDefaults();
     outValid = false;
+    say(loud, "OK");
+  } else if (!strcmp(cmd, "IDENT")) {     // blink the whole board so you can tell which one you are connected to
+    identOn = true;
+    identStart = millis();
     say(loud, "OK");
   } else if (!strcmp(cmd, "TEST")) {
     walkTest();
@@ -313,30 +406,83 @@ static void execLine(char* line, bool loud) {
   }
 }
 
-// ---- serial input: non-blocking line reader ----------------------------------------------------
-static char rxBuf[DNA_LINE_MAX];
-static size_t rxLen = 0;
-static bool rxOverflow = false;
+// ---- input: non-blocking line readers (one per link) --------------------------------------------
+static LineRx serialRx, bleRx;                   // zero-initialised
+
+static void feedByte(LineRx& rx, int c, Print& link) {
+  if (c == '\n') {
+    reply = &link;
+    if (rx.overflow) {
+      reply->println("ERR line too long");
+    } else {
+      rx.buf[rx.len] = 0;
+      if (rx.len) execLine(rx.buf, true);
+    }
+    rx.len = 0;
+    rx.overflow = false;
+  } else if (c != '\r') {
+    if (rx.len < DNA_LINE_MAX - 1) rx.buf[rx.len++] = (char)c;
+    else rx.overflow = true;
+  }
+}
 
 static void pollSerial() {
   while (Serial.available()) {
     int c = Serial.read();
     if (c < 0) break;
-    if (c == '\n') {
-      if (rxOverflow) {
-        Serial.println("ERR line too long");
-      } else {
-        rxBuf[rxLen] = 0;
-        if (rxLen) execLine(rxBuf, true);
-      }
-      rxLen = 0;
-      rxOverflow = false;
-    } else if (c != '\r') {
-      if (rxLen < DNA_LINE_MAX - 1) rxBuf[rxLen++] = (char)c;
-      else rxOverflow = true;
-    }
+    feedByte(serialRx, c, Serial);
   }
 }
+
+// ---- BLE: Nordic UART Service, same text protocol as the USB serial ------------------------------
+// Anyone in radio range can connect (no pairing): the worst they can do is change the LED pattern.
+#if DNA_USE_BLE
+static BLEUart bleuart(512);              // RX FIFO holds several 150-byte frame lines
+
+static void startAdvertising() {
+  Bluefruit.Advertising.stop();
+  Bluefruit.Advertising.clearData();
+  Bluefruit.ScanResponse.clearData();
+  Bluefruit.Advertising.addFlags(BLE_GAP_ADV_FLAGS_LE_ONLY_GENERAL_DISC_MODE);
+  Bluefruit.Advertising.addService(bleuart);
+  Bluefruit.ScanResponse.addName();
+  Bluefruit.Advertising.restartOnDisconnect(true);
+  Bluefruit.Advertising.setInterval(160, 800);   // 100 ms fast, 500 ms slow (units of 0.625 ms): low power
+  Bluefruit.Advertising.setFastTimeout(30);
+  // while connected only the data is rebuilt; restartOnDisconnect() advertises it after the link drops
+  if (!Bluefruit.connected()) Bluefruit.Advertising.start(0);   // advertise forever
+}
+
+static void applyName() {
+  Bluefruit.setName(devName);             // GAP device name and the name in the scan response
+  startAdvertising();
+}
+
+static void setupBle() {
+  Bluefruit.begin();
+  Bluefruit.setTxPower(4);
+  Bluefruit.setName(devName);             // loaded from /name.txt, or DNA-LED-<id>
+  bleuart.begin();
+  bleuart.bufferTXD(true);                // coalesce small prints into full notifications; flushed after every command
+  startAdvertising();
+}
+
+static void pollBle() {
+  if (!Bluefruit.connected()) { bleRx.len = 0; bleRx.overflow = false; return; }
+  bool any = false;
+  while (bleuart.available()) {
+    int c = bleuart.read();
+    if (c < 0) break;
+    feedByte(bleRx, c, bleuart);
+    any = true;
+  }
+  if (any) bleuart.flushTXD();
+}
+#else
+static void applyName() {}
+static void setupBle() {}
+static void pollBle() {}
+#endif
 
 // ---- Arduino entry points ----------------------------------------------------------------------
 void setup() {
@@ -348,16 +494,21 @@ void setup() {
   strip.clear();
   strip.show();
 
+  snprintf(devId, sizeof(devId), "%04X", (unsigned)(NRF_FICR->DEVICEADDR[0] & 0xFFFF));
+  defaultName();
   setDefaults();
 #if DNA_USE_FS
   InternalFS.begin();
   loadConfig();                // keeps the defaults when nothing was saved
+  loadName();                  // before BLE starts, so the saved name is what gets advertised
 #endif
-  walkTest();                  // bring-up: all 24 stages in order, at low brightness
+  setupBle();
+  walkTest();                 // bring-up: all 24 stages in order, at low brightness
 }
 
 void loop() {
   pollSerial();
+  pollBle();
   static uint32_t last = 0;
   uint32_t now = millis();
   if (now - last >= FRAME_MS) {
